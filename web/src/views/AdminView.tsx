@@ -11,7 +11,7 @@ import {
   type SystemChannelAdminDto,
 } from "@prismforge/shared";
 import { api } from "../lib/api";
-import { messageOf } from "../lib/hooks";
+import { messageOf, useAction } from "../lib/hooks";
 import { useWorkspace, date, fmt } from "../lib/workspace";
 import { toast, copy } from "../components/Toast";
 import { Confirm, Modal } from "../components/Modal";
@@ -62,6 +62,9 @@ function Channels({
   const [channel, setChannel] = useState<SystemChannelAdminDto>();
   const [pricing, setPricing] = useState(overview.pricing);
   const [remove, setRemove] = useState<SystemChannelAdminDto>();
+  const [probingId, setProbingId] = useState("");
+  const { busy: savingChannel, run: runSaveChannel } = useAction();
+  const { busy: savingPricing, run: runSavePricing } = useAction();
   const edit: ChannelForm = channel
     ? { ...channel, apiKey: "" }
     : {
@@ -89,34 +92,30 @@ function Channels({
     setForm(channel ? { ...channel, apiKey: "" } : { ...edit, isDemo: false, kind: "google", authMode: "api_key", baseUrl: "https://generativelanguage.googleapis.com", vertexProject: "", vertexLocation: "global" });
   }, [channel]);
   async function saveChannel() {
-    try {
-      const payload = {
-        name: form.name,
-        family: form.family,
-        kind: form.kind,
-        baseUrl: form.isDemo ? "demo://local" : form.baseUrl,
-        apiKey: form.apiKey,
-        authMode: form.authMode,
-        vertexProject: form.vertexProject,
-        vertexLocation: form.vertexLocation,
-        models: form.models,
-        enabled: form.enabled,
-        isDemo: form.isDemo,
-      };
-      const result = await api<{ channel: SystemChannelAdminDto }>(
-        form.id
-          ? "/admin/system-channels/" + form.id
-          : "/admin/system-channels",
-        form.id ? "PATCH" : "POST",
-        payload,
-      );
-      if (result.channel) toast("系统渠道已保存");
-      setChannel(undefined);
-      reload();
-      w.refreshCatalog();
-    } catch (error) {
-      toast(messageOf(error), true);
-    }
+    const payload = {
+      name: form.name,
+      family: form.family,
+      kind: form.kind,
+      baseUrl: form.isDemo ? "demo://local" : form.baseUrl,
+      apiKey: form.apiKey,
+      authMode: form.authMode,
+      vertexProject: form.vertexProject,
+      vertexLocation: form.vertexLocation,
+      models: form.models,
+      enabled: form.enabled,
+      isDemo: form.isDemo,
+    };
+    const result = await api<{ channel: SystemChannelAdminDto }>(
+      form.id
+        ? "/admin/system-channels/" + form.id
+        : "/admin/system-channels",
+      form.id ? "PATCH" : "POST",
+      payload,
+    );
+    if (result.channel) toast("系统渠道已保存");
+    setChannel(undefined);
+    reload();
+    w.refreshCatalog();
   }
   async function removeChannel() {
     if (!remove) return;
@@ -127,14 +126,10 @@ function Channels({
     toast("系统渠道已删除");
   }
   async function savePricing() {
-    try {
-      await api("/admin/pricing", "PUT", { pricing });
-      reload();
-      w.refreshCatalog();
-      toast("定价已保存");
-    } catch (error) {
-      toast(messageOf(error), true);
-    }
+    await api("/admin/pricing", "PUT", { pricing });
+    reload();
+    w.refreshCatalog();
+    toast("定价已保存");
   }
   return (
     <>
@@ -190,16 +185,24 @@ function Channels({
               <td>
                 <button
                   className="btn ghost sm"
-                  onClick={() =>
+                  disabled={probingId === item.id}
+                  onClick={() => {
+                    if (probingId === item.id) return;
+                    setProbingId(item.id);
                     api<ChannelProbeResponse>("/admin/system-channels/" + item.id + "/probe", "POST")
                       .then((result) => {
                         toast(result.ok ? result.message + " · " + result.latencyMs + " ms" : "连接失败：" + result.message, !result.ok);
                         reload();
                       })
                       .catch((error) => toast(messageOf(error), true))
-                  }
+                      .finally(() =>
+                        setProbingId((current) =>
+                          current === item.id ? "" : current,
+                        ),
+                      );
+                  }}
                 >
-                  测试连接
+                  {probingId === item.id ? "测试中…" : "测试连接"}
                 </button>
                 <button
                   className="btn ghost sm"
@@ -221,8 +224,12 @@ function Channels({
       <section className="block">
         <div className="sec-head">
           <h3>模型积分定价矩阵</h3>
-          <button className="btn primary sm" onClick={savePricing}>
-            保存定价
+          <button
+            className="btn primary sm"
+            disabled={savingPricing}
+            onClick={() => runSavePricing(savePricing)}
+          >
+            {savingPricing ? "保存中…" : "保存定价"}
           </button>
         </div>
         <Table headers={["模型", "系列", "积分", "启用"]}>
@@ -271,17 +278,23 @@ function Channels({
       {channel && (
         <Modal
           title={channel.id ? "编辑系统渠道" : "新增系统渠道"}
+          busy={savingChannel}
           onClose={() => setChannel(undefined)}
           footer={
             <>
               <button
                 className="btn ghost"
+                disabled={savingChannel}
                 onClick={() => setChannel(undefined)}
               >
                 取消
               </button>
-              <button className="btn primary" onClick={saveChannel}>
-                保存
+              <button
+                className="btn primary"
+                disabled={savingChannel}
+                onClick={() => runSaveChannel(saveChannel)}
+              >
+                {savingChannel ? "保存中…" : "保存"}
               </button>
             </>
           }
@@ -688,23 +701,28 @@ function CreditModal({
 }) {
   const [delta, setDelta] = useState(0);
   const [reason, setReason] = useState("管理员调整");
+  const { busy, run } = useAction();
   return (
     <Modal
       title="充扣用户积分"
+      busy={busy}
       onClose={onClose}
       footer={
         <>
-          <button className="btn ghost" onClick={onClose}>
+          <button className="btn ghost" disabled={busy} onClick={onClose}>
             取消
           </button>
           <button
             className="btn primary"
-            onClick={async () => {
-              await onSave({ creditDelta: delta, reason });
-              onClose();
-            }}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await onSave({ creditDelta: delta, reason });
+                onClose();
+              })
+            }
           >
-            保存
+            {busy ? "保存中…" : "保存"}
           </button>
         </>
       }

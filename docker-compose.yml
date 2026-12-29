@@ -40,6 +40,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-32-byte-encryption-secret-key}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@prismforge.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       LOCAL_STORAGE_DIR: /app/data/storage
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

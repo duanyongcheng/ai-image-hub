@@ -26,7 +26,7 @@ export async function catalog(db: Db, user: string): Promise<StudioCatalogRespon
   const channels = await systemChannels(db)
   const userChannels = (await db.query<UserChannelDto>('SELECT ' + ownColumns + ' FROM user_channels WHERE user_id=$1 ORDER BY created_at', [user])).rows
   return { ttlDays: (await readSettings(db)).settings.ttlDays, userChannels,
-    models: available.filter(m => channels.some(c => c.enabled && c.family === m.family && c.models.includes(m.id))),
+    models: available,
     systemChannels: channels.map(c => ({ id: c.id, name: c.name, family: c.family, kind: c.kind, kindLabel: kindLabel(c.kind), protocol: c.kind === 'vertex' ? 'Vertex AI · publishers/google/models' : PROTOCOL_ENDPOINTS[c.family], latencyMs: c.latencyMs, status: !c.enabled ? 'offline' : c.isDemo ? 'demo' : 'online', models: available.filter(m => m.family === c.family && c.models.includes(m.id)) })) }
 }
 function serviceAccountInfo(secret: string) {
@@ -51,6 +51,7 @@ export function channelRoutes(app: FastifyInstance, pool: Pool, admin = false) {
       const id = updating ? idOf(req) : null
       const previous = id ? required((await db.query('SELECT ' + columns + ',api_key_encrypted FROM ' + table + where + ' FOR UPDATE', admin ? [id] : [id, req.user.id])).rows[0]) : undefined
       const data = (admin ? system : own).parse({ ...previous, ...z.record(z.string(), z.unknown()).parse(req.body) })
+      if ('family' in data && data.models.length === 0) throw new HttpError(400, '请至少选择一个支持模型')
       const explicitDemo = 'isDemo' in data && typeof data.isDemo === 'boolean' ? data.isDemo : undefined
       if (admin && explicitDemo === false && (!data.baseUrl || data.baseUrl === 'demo://local')) throw new HttpError(400, '关闭演示沙箱后请填写有效的 Base URL')
       const demo = admin ? (explicitDemo ?? data.baseUrl === 'demo://local') : data.baseUrl === 'demo://local'

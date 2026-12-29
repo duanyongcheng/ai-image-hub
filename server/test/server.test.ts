@@ -28,6 +28,8 @@ const schema = 'prismforge_vitest'
 const dbUrl = process.env.DATABASE_URL || 'postgresql://prismforge:prismforge@127.0.0.1:5432/prismforge'
 const originalWebDistDir = process.env.WEB_DIST_DIR
 const originalServeStatic = process.env.SERVE_STATIC
+const originalAdminEmail = process.env.ADMIN_EMAIL
+const originalAdminPassword = process.env.ADMIN_PASSWORD
 const request = async (method: string, url: string, body?: unknown, auth = token) => app.inject({ method, url,
   headers: auth ? { authorization: 'Bearer ' + auth } : {}, payload: body })
 const login = async (email: string, password = 'admin123456') => request('POST','/api/auth/login',{ email,password },'')
@@ -77,6 +79,8 @@ beforeAll(async () => {
   process.env.SERVE_STATIC = 'true'
   process.env.DATABASE_SCHEMA = schema
   process.env.LOCAL_STORAGE_DIR = storagePath
+  process.env.ADMIN_EMAIL = 'admin@prismforge.local'
+  process.env.ADMIN_PASSWORD = 'admin123456'
   process.env.NODE_ENV = 'test'
   ;({ app, pool } = await buildServer())
   const result = await login('admin@prismforge.local')
@@ -96,6 +100,10 @@ afterAll(async () => {
   else process.env.WEB_DIST_DIR = originalWebDistDir
   if (originalServeStatic === undefined) delete process.env.SERVE_STATIC
   else process.env.SERVE_STATIC = originalServeStatic
+  if (originalAdminEmail === undefined) delete process.env.ADMIN_EMAIL
+  else process.env.ADMIN_EMAIL = originalAdminEmail
+  if (originalAdminPassword === undefined) delete process.env.ADMIN_PASSWORD
+  else process.env.ADMIN_PASSWORD = originalAdminPassword
 })
 
   it('serves SPA files and history routes while keeping API and missing assets as JSON 404s', async () => {
@@ -154,6 +162,10 @@ afterAll(async () => {
     const signIn = await login('artist@example.test','studio123')
     expect(signIn.statusCode).toBe(200)
     token = signIn.json().token
+    const renamed = await request('PATCH', '/api/auth/profile', { displayName: 'Bary Studio' })
+    expect(renamed.statusCode, renamed.body).toBe(200)
+    expect(renamed.json().user.displayName).toBe('Bary Studio')
+    expect((await request('GET', '/api/auth/status')).json().user.displayName).toBe('Bary Studio')
   })
 
   it('creates, refines, and mask-edits versioned showcase art with exact billing', async () => {
@@ -216,6 +228,11 @@ afterAll(async () => {
 
   it('alternates automatic system channels and fails over on upstream errors', async () => {
     await pool.query("UPDATE system_channels SET enabled=false WHERE family='gemini'")
+    const disabledCatalog = await request('GET', '/api/studio/catalog')
+    expect(disabledCatalog.statusCode).toBe(200)
+    expect(disabledCatalog.json().models.filter((item: { family: string }) => item.family === 'gemini').length).toBeGreaterThan(0)
+    const emptyModels = await request('POST', '/api/admin/system-channels', { name: 'Empty Models', family: 'gemini', kind: 'google', baseUrl: 'demo://local', models: [], isDemo: true }, adminToken)
+    expect(emptyModels.statusCode).toBe(400)
     for (const name of ['RR One', 'RR Two']) {
       const created = await request('POST', '/api/admin/system-channels', { name, family: 'gemini', kind: 'google', baseUrl: 'demo://local', models: ['gemini-3-pro-image-preview'], isDemo: true }, adminToken)
       expect(created.statusCode).toBe(200)

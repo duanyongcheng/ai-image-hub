@@ -56,6 +56,15 @@ export function authRoutes(app: FastifyInstance, pool: Pool) {
       return { user, token }
     })
   }
+  app.patch('/api/auth/profile', async req => {
+    const { displayName } = z.object({ displayName: name.max(100) }).parse(req.body)
+    const { rows: [user] } = await pool.query<UserDto>(
+      `UPDATE users u SET display_name=$2 WHERE u.id=$1 RETURNING ${userFields}`,
+      [req.user.id, displayName]
+    )
+    await audit(pool, req.user.id, 'auth.profile', req.user.id, displayName, req.ip)
+    return { user }
+  })
   app.post('/api/auth/logout', async (req, reply) => {
     await pool.query('DELETE FROM sessions WHERE token_hash=$1', [sha256(tokenOf(req) || '')])
     reply.clearCookie('pf_session', { path: '/' })

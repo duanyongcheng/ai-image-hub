@@ -56,9 +56,12 @@ export async function seed(db: Db, localPath = process.env.LOCAL_STORAGE_DIR || 
       ['sys_' + family, FAMILY_NAMES[family], family, google ? 'google' : 'openai', key ? endpoint : 'demo://local',
         key ? encrypt(key) : null, maskKey(key), !key, JSON.stringify(models), key ? null : google ? 236 : 312])
   }
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@prismforge.local').trim()
+  const adminDisplayName = process.env.ADMIN_DISPLAY_NAME?.trim()
+    || (process.env.ADMIN_EMAIL?.trim() ? adminEmail.split('@')[0] || '管理员' : '管理员')
   const { rows: [admin] } = await db.query(`INSERT INTO users(email,password_hash,display_name,role,credits)
-    VALUES(lower($1),$2,'林深','admin',1280) RETURNING id`,
-    [process.env.ADMIN_EMAIL || 'admin@prismforge.local', await hashPassword(process.env.ADMIN_PASSWORD || 'admin123456')])
+    VALUES(lower($1),$2,$3,'admin',1280) RETURNING id`,
+    [adminEmail, await hashPassword(process.env.ADMIN_PASSWORD || 'admin123456'), adminDisplayName])
   await db.query(`INSERT INTO redeem_codes(code,credits,max_uses,note,created_by)
     VALUES('PRISM-500',500,100,'体验兑换码',$1) ON CONFLICT DO NOTHING`, [admin.id])
   const config = await readSettings(db)
