@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PrismForge · 创作台（设计原型）</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="pages.css" />
+    <link rel="stylesheet" href="palettes.css" />
+    <script>document.documentElement.dataset.palette = localStorage.getItem('pf-palette') || 'graphite'</script>
+    <script>document.documentElement.dataset.theme = localStorage.getItem('pf-theme') || 'dark'</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="modal-root"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <script src="data.js"></script>
+    <script src="studio.js"></script>
+    <script src="library.js"></script>
+    <script src="settings.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: prismforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-prismforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prismforge}
+      POSTGRES_DB: ${POSTGRES_DB:-prismforge}
+    ports:
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - prismforge_pgdata:/var/lib/postgresql/data
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: prismforge-app:local
+    container_name: prismforge-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${APP_BIND_IP:-0.0.0.0}:${APP_PORT:-3000}:3001"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prismforge}:${POSTGRES_PASSWORD:-prismforge}@postgres:5432/${POSTGRES_DB:-prismforge}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${APP_PORT:-3000}}
+      WEB_ORIGIN: ${WEB_ORIGIN:-}
+      SESSION_SECRET: ${SESSION_SECRET:-change-me-in-production-session-secret}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-32-byte-encryption-secret-key}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@prismforge.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      LOCAL_STORAGE_DIR: /app/data/storage
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - prismforge_storage:/app/data/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  prismforge_pgdata:
+  prismforge_storage:
