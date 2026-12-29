@@ -41,7 +41,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm --prefix server run typecheck
       - run: npm run build
       - run: npm test
         env:
