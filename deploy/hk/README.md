@@ -27,21 +27,21 @@ SQL
 
 ---
 
-## 2. 放置 Compose 与 `.env`
+## 2. 放置 `docker-compose.yml` 与 `.env`
 
-在 `sshm hk` 上创建 `/root/prismforge`，将本目录下的 `compose.yaml`、`compose.override.yaml` 放入其中，并根据 `.env.example` 创建 `.env`：
+在 `sshm hk` 上创建 `/root/ai-image-hub`，将本目录下的 `docker-compose.yml` 放入其中，并根据 `.env.example` 创建 `.env`：
 
 ```bash
-mkdir -p /root/prismforge
-cd /root/prismforge
-chmod 700 /root/prismforge
+mkdir -p /root/ai-image-hub
+cd /root/ai-image-hub
+chmod 700 /root/ai-image-hub
 
-# 上传或写入 compose.yaml、compose.override.yaml 后：
+# 上传或写入 docker-compose.yml 后：
 cp .env.example .env
 chmod 600 .env
 ```
 
-编辑 `/root/prismforge/.env` 时的关键检查项：
+编辑 `/root/ai-image-hub/.env` 时的关键检查项：
 
 1. **`DATABASE_URL`**：容器与 `postgresql` 同处 `npm_default` 网络，主机名填 `postgresql`，**端口填 `5432`**（不要填宿主机映射端口 `56712`，也不要填 `127.0.0.1`）。
 2. **`PUBLIC_BASE_URL`**：`https://prismforge.117199.xyz`（无末尾斜杠）。
@@ -53,7 +53,7 @@ chmod 600 .env
 ## 3. 启动并自检容器
 
 ```bash
-cd /root/prismforge
+cd /root/ai-image-hub
 docker compose pull
 docker compose up -d
 docker compose ps
@@ -109,7 +109,7 @@ proxy_send_timeout 180s;
 若 `.env` 中固定了版本标签（如 `PRISMFORGE_VERSION=v0.1.0`），修改为新版本后执行：
 
 ```bash
-cd /root/prismforge
+cd /root/ai-image-hub
 docker compose pull
 docker compose up -d
 ```
