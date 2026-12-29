@@ -1,0 +1,45 @@
+# Pull Request 持续集成：类型检查 + 全量构建 + PostgreSQL 集成测试
+name: CI
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 检查与测试
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prismforge
+          POSTGRES_PASSWORD: prismforge
+          POSTGRES_DB: prismforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prismforge -d prismforge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix server run typecheck
+      - run: npm run build
+      - run: npm test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://prismforge:prismforge@127.0.0.1:5432/prismforge
+          ENCRYPTION_KEY: ci-test-encryption-key-32-bytes-long

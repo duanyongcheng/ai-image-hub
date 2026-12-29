@@ -1,0 +1,15 @@
+# 接入外部 npm_default 网络：
+# 1. Nginx Proxy Manager 通过 http://prismforge:3001 反代应用（避免与其它项目的 app 服务名冲突）
+# 2. 应用通过同一网络直接内网连接现有 PostgreSQL 17 容器：postgresql:5432
+services:
+  app:
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - prismforge
+
+networks:
+  proxy:
+    external: true
+    name: npm_default

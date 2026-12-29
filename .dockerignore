@@ -2,11 +2,13 @@ node_modules
 **/node_modules
 **/dist
 .git
+.github
 .gitignore
 .env
 .env.*
 !.env.example
 data
+deploy
 design
 docs
 *.md

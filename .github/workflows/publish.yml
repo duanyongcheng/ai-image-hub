@@ -1,0 +1,132 @@
+# 镜像构建与发布：
+#   - 推送 main 分支（或手动触发）：通过测试后构建 linux/amd64 镜像推送到 GHCR（:main、:latest、:sha-xxxxxxx）
+#   - 推送 v* 标签（如 v0.1.0）：通过测试后构建 linux/amd64 + linux/arm64 多架构镜像推送到 GHCR（:v0.1.0、:0.1.0、:0.1、:latest），并自动创建 GitHub Release
+name: Publish
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 检查与测试
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prismforge
+          POSTGRES_PASSWORD: prismforge
+          POSTGRES_DB: prismforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prismforge -d prismforge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix server run typecheck
+      - run: npm run build
+      - run: npm test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://prismforge:prismforge@127.0.0.1:5432/prismforge
+          ENCRYPTION_KEY: ci-test-encryption-key-32-bytes-long
+
+  publish:
+    name: 构建镜像并推送 GHCR
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 解析镜像与发布参数
+        id: info
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          is_tag=false
+          prerelease=false
+          platforms="linux/amd64"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            is_tag=true
+            platforms="linux/amd64,linux/arm64"
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+              prerelease=true
+            fi
+          fi
+          {
+            echo "image=$image"
+            echo "is_tag=$is_tag"
+            echo "prerelease=$prerelease"
+            echo "platforms=$platforms"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+        if: steps.info.outputs.is_tag == 'true'
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.info.outputs.image }}
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: |
+            latest=${{ steps.info.outputs.prerelease == 'false' }}
+          labels: |
+            org.opencontainers.image.title=PrismForge
+            org.opencontainers.image.description=Self-hosted multi-user AI image generation hub with Streamable HTTP MCP
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ steps.info.outputs.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 创建 GitHub Release
+        if: steps.info.outputs.is_tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ steps.info.outputs.prerelease }}
+        run: |
+          flags=()
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease --latest=false)
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
+          fi
