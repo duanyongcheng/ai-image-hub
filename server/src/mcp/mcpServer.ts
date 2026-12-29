@@ -230,7 +230,7 @@ async function responsePayload(
 }
 
 function server(pool: Pool, context: McpContext) {
-  const mcp = new McpServer({ name: "prismforge", version: "0.1.0" });
+  const mcp = new McpServer({ name: "prismforge", version: "0.1.1" });
   for (const tool of Object.keys(schemas) as ToolName[]) {
     mcp.registerTool(
       tool,

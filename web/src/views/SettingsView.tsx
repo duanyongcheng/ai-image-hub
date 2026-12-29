@@ -9,7 +9,7 @@ import type {
   ChannelKind,
 } from "@prismforge/shared";
 import { api } from "../lib/api";
-import { messageOf } from "../lib/hooks";
+import { messageOf, useAction } from "../lib/hooks";
 import { useWorkspace, date, fmt } from "../lib/workspace";
 import { Icon } from "../lib/icons";
 import { toast } from "../components/Toast";
@@ -35,6 +35,8 @@ function Channels() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<UserChannelDto>();
   const [deleting, setDeleting] = useState<UserChannelDto>();
+  const [probingId, setProbingId] = useState("");
+  const { busy: saving, run: runSave } = useAction();
   const [form, setForm] = useState({
     name: "",
     kind: "google",
@@ -75,26 +77,28 @@ function Channels() {
     }));
   }
   async function save() {
-    try {
-      const result = await api<{ channel: UserChannelDto }>(
-        editing ? "/channels/" + editing.id : "/channels",
-        editing ? "PATCH" : "POST",
-        {
-          ...form,
-          customModels: form.customModels
-            .split(",")
-            .map((value) => value.trim())
-            .filter(Boolean),
-        },
-      );
-      setChannels((current) => editing ? current.map(channel => channel.id === editing.id ? result.channel : channel) : [...current, result.channel]);
-      setOpen(false);
-      setEditing(undefined);
-      w.refreshCatalog();
-      toast("渠道已保存");
-    } catch (error) {
-      toast(messageOf(error), true);
-    }
+    const result = await api<{ channel: UserChannelDto }>(
+      editing ? "/channels/" + editing.id : "/channels",
+      editing ? "PATCH" : "POST",
+      {
+        ...form,
+        customModels: form.customModels
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+      },
+    );
+    setChannels((current) =>
+      editing
+        ? current.map((channel) =>
+            channel.id === editing.id ? result.channel : channel,
+          )
+        : [...current, result.channel],
+    );
+    setOpen(false);
+    setEditing(undefined);
+    w.refreshCatalog();
+    toast("渠道已保存");
   }
   async function remove() {
     if (!deleting) return;
@@ -159,16 +163,31 @@ function Channels() {
               <div className="row">
                 <button
                   className="btn ghost sm"
-                  onClick={() =>
+                  disabled={probingId === channel.id}
+                  onClick={() => {
+                    if (probingId === channel.id) return;
+                    setProbingId(channel.id);
                     api<ChannelProbeResponse>(
                       "/channels/" + channel.id + "/probe",
                       "POST",
                     )
-                      .then((result) => toast(result.ok ? result.message + " · " + result.latencyMs + " ms" : "连接失败：" + result.message, !result.ok))
+                      .then((result) =>
+                        toast(
+                          result.ok
+                            ? result.message + " · " + result.latencyMs + " ms"
+                            : "连接失败：" + result.message,
+                          !result.ok,
+                        ),
+                      )
                       .catch((error) => toast(messageOf(error), true))
-                  }
+                      .finally(() =>
+                        setProbingId((current) =>
+                          current === channel.id ? "" : current,
+                        ),
+                      );
+                  }}
                 >
-                  测试连接
+                  {probingId === channel.id ? "测试中…" : "测试连接"}
                 </button>
                 <button
                   className="btn danger sm"
@@ -185,14 +204,23 @@ function Channels() {
       {open && (
         <Modal
           title={editing ? "编辑个人渠道" : "添加个人渠道"}
+          busy={saving}
           onClose={() => { setOpen(false); setEditing(undefined) }}
           footer={
             <>
-              <button className="btn ghost" onClick={() => { setOpen(false); setEditing(undefined) }}>
+              <button
+                className="btn ghost"
+                disabled={saving}
+                onClick={() => { setOpen(false); setEditing(undefined) }}
+              >
                 取消
               </button>
-              <button className="btn primary" onClick={save}>
-                保存渠道
+              <button
+                className="btn primary"
+                disabled={saving}
+                onClick={() => runSave(save)}
+              >
+                {saving ? "保存中…" : "保存渠道"}
               </button>
             </>
           }
@@ -297,6 +325,7 @@ function Mcp() {
   const [expires, setExpires] = useState<number | null>(30);
   const [rawToken, setRawToken] = useState("");
   const [revoke, setRevoke] = useState<PatTokenDto>();
+  const { busy: creatingToken, run: runCreateToken } = useAction();
   const [tool, setTool] = useState("edit_image");
   const [assetId, setAssetId] = useState(w.currentId);
   const [testPrompt, setTestPrompt] = useState("给画面加一点傍晚的暖光");
@@ -336,19 +365,15 @@ function Mcp() {
           2,
         );
   async function createToken() {
-    try {
-      const result = await api<{ token: PatTokenDto; rawToken: string }>(
-        "/mcp/tokens",
-        "POST",
-        { name: tokenName.trim() || "未命名令牌", expiresInDays: expires },
-      );
-      setTokens((current) => [result.token, ...current]);
-      setRawToken(result.rawToken);
-      setNewToken(false);
-      setTokenName("");
-    } catch (error) {
-      toast(messageOf(error), true);
-    }
+    const result = await api<{ token: PatTokenDto; rawToken: string }>(
+      "/mcp/tokens",
+      "POST",
+      { name: tokenName.trim() || "未命名令牌", expiresInDays: expires },
+    );
+    setTokens((current) => [result.token, ...current]);
+    setRawToken(result.rawToken);
+    setNewToken(false);
+    setTokenName("");
   }
   async function runTest() {
     try {
@@ -537,14 +562,23 @@ function Mcp() {
       {newToken && (
         <Modal
           title="新建访问令牌"
+          busy={creatingToken}
           onClose={() => setNewToken(false)}
           footer={
             <>
-              <button className="btn ghost" onClick={() => setNewToken(false)}>
+              <button
+                className="btn ghost"
+                disabled={creatingToken}
+                onClick={() => setNewToken(false)}
+              >
                 取消
               </button>
-              <button className="btn primary" onClick={createToken}>
-                创建令牌
+              <button
+                className="btn primary"
+                disabled={creatingToken}
+                onClick={() => runCreateToken(createToken)}
+              >
+                {creatingToken ? "创建中…" : "创建令牌"}
               </button>
             </>
           }

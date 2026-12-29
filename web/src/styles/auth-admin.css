@@ -6,6 +6,6 @@
 .auth-panel{display:grid;place-items:center;padding:28px;border-left:1px solid var(--line);background:var(--panel)}
 .auth-inner{display:grid;gap:20px;width:min(330px,100%)}
 .auth-inner h1{font-size:22px}.auth-inner .logo{width:34px;height:34px;margin:0}.auth-tools{position:fixed;z-index:10;right:20px;top:20px;display:flex;gap:8px}.error{color:var(--danger)}
-.pop-anchor{position:relative;display:grid}.account{left:auto;right:0;bottom:42px;width:240px;position:absolute}
+.pop-anchor{position:relative;display:grid}.auth-tools .pal-pop{left:auto;right:20px;top:60px;bottom:auto}.pal-pop.account{width:264px}.account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:124px}.account-email{overflow-wrap:anywhere}.account-edit{display:grid;gap:8px}
 .admin-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:22px 0}.admin-stats .item{display:grid;gap:8px}.admin-stats strong{font-size:22px;font-weight:600}
-@media(max-width:860px){.auth{grid-template-columns:1fr}.auth-lightbox{display:none}.auth-panel{border:0}.admin-stats{grid-template-columns:1fr 1fr}}
+@media(max-width:860px){.auth{grid-template-columns:1fr}.auth-lightbox{display:none}.auth-panel{border:0}.admin-stats{grid-template-columns:1fr 1fr}.pal-pop.account{left:auto;right:8px;bottom:70px;width:min(264px,calc(100% - 16px))}}

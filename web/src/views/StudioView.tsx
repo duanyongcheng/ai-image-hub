@@ -55,7 +55,20 @@ export function StudioView({ requested, tool: initialTool }: Props) {
   >("auto");
   const [compression, setCompression] = useState(80);
   const [count, setCount] = useState(1);
-  const [tier, setTier] = useState<"system" | "own">("system");
+  const hasSystemFor = (targetFamily: ModelFamily) =>
+    w.catalog.systemChannels.some(
+      (channel) =>
+        channel.status !== "offline" &&
+        channel.family === targetFamily &&
+        channel.models.length > 0,
+    );
+  const hasOwnFor = (targetFamily: ModelFamily) =>
+    w.catalog.userChannels.some((channel) =>
+      channel.families.includes(targetFamily),
+    );
+  const [tier, setTier] = useState<"system" | "own">(() =>
+    !hasSystemFor("gemini") && hasOwnFor("gemini") ? "own" : "system",
+  );
   const [ownId, setOwnId] = useState("");
   const [systemId, setSystemId] = useState("");
   const [refs, setRefs] = useState<string[]>([]);
@@ -91,15 +104,66 @@ export function StudioView({ requested, tool: initialTool }: Props) {
     channel.families.includes(family),
   );
   const activeOwnId = own.some((channel) => channel.id === ownId) ? ownId : "";
-  const customChannels = tier === "own" ? (activeOwnId ? own.filter(channel => channel.id === activeOwnId) : own) : [];
-  const customModels = customChannels.flatMap(channel => channel.customModels).filter((id, index, all) => all.indexOf(id) === index).map(id => ({ id, family, name: id, price: 0, enabled: true, isCustom: true }));
-  const models = [...w.catalog.models.filter((item) => item.family === family), ...customModels.filter(custom => !w.catalog.models.some(item => item.id === custom.id))];
+  const customChannels =
+    tier === "own"
+      ? activeOwnId
+        ? own.filter((channel) => channel.id === activeOwnId)
+        : own
+      : [];
+  const customModels = customChannels
+    .flatMap((channel) => channel.customModels)
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .map((id) => ({
+      id,
+      family,
+      name: id,
+      price: 0,
+      enabled: true,
+      isCustom: true,
+    }));
+  const onlineSystemChannels = w.catalog.systemChannels.filter(
+    (channel) => channel.status !== "offline" && channel.family === family,
+  );
+  const systemModelIds = new Set(
+    onlineSystemChannels.flatMap((channel) =>
+      channel.models.map((item) => item.id),
+    ),
+  );
+  const catalogFamilyModels = w.catalog.models.filter(
+    (item) => item.family === family,
+  );
+  const fallbackFamilyModels = DEFAULT_MODELS.filter(
+    (item) => item.family === family,
+  ).map((item) => ({
+    id: item.id,
+    family: item.family,
+    name: item.name,
+    price: item.defaultPrice,
+    enabled: true,
+  }));
+  const builtInFamilyModels =
+    catalogFamilyModels.length > 0 ? catalogFamilyModels : fallbackFamilyModels;
+  const systemAvailableModels = builtInFamilyModels.filter((item) =>
+    systemModelIds.has(item.id),
+  );
+  const baseModels =
+    tier === "system" && systemAvailableModels.length > 0
+      ? systemAvailableModels
+      : builtInFamilyModels;
+  const models = [
+    ...baseModels,
+    ...customModels.filter(
+      (custom) => !baseModels.some((item) => item.id === custom.id),
+    ),
+  ];
   const selectedModel =
     (models.some((item) => item.id === model) ? model : "") ||
     models[0]?.id ||
     DEFAULT_MODELS.find((item) => item.family === family)?.id ||
     "";
-  const system = w.catalog.systemChannels.filter((channel) => channel.status !== "offline" && channel.family === family && channel.models.some(item => item.id === selectedModel));
+  const system = onlineSystemChannels.filter((channel) =>
+    channel.models.some((item) => item.id === selectedModel),
+  );
   const activeSystemId = system.some((channel) => channel.id === systemId) ? systemId : "";
   const selectedPrice =
     models.find((item) => item.id === selectedModel)?.price || 0;
@@ -116,9 +180,12 @@ export function StudioView({ requested, tool: initialTool }: Props) {
   const refCount = refs.length + referenceImagesDataUrls.length;
   const canGenerate =
     !busy &&
+    !!selectedModel &&
     !!prompt.trim() &&
     (tool !== "mask" || !!maskData) &&
-    (tier === "own" ? own.length > 0 : w.user.credits >= price);
+    (tier === "own"
+      ? own.length > 0
+      : system.length > 0 && w.user.credits >= price);
 
   useEffect(() => {
     if (requested && w.assets.some((asset) => asset.id === requested))
@@ -133,6 +200,13 @@ export function StudioView({ requested, tool: initialTool }: Props) {
   useEffect(() => {
     if (active) setFamily(active.family);
   }, [active?.id]);
+  useEffect(() => {
+    if (tier === "system" && !hasSystemFor(family) && hasOwnFor(family)) {
+      setTier("own");
+    } else if (tier === "own" && !hasOwnFor(family) && hasSystemFor(family)) {
+      setTier("system");
+    }
+  }, [family, w.catalog.systemChannels, w.catalog.userChannels]);
   useEffect(() => {
     const refresh = () => w.refreshAssets();
     window.addEventListener("focus", refresh);
@@ -702,7 +776,7 @@ export function StudioView({ requested, tool: initialTool }: Props) {
               ["own", "我的 Key"],
             ]}
           />
-          {tier === "system" && (
+          {tier === "system" && system.length > 0 && (
             <select className="select" value={activeSystemId} onChange={(event) => setSystemId(event.target.value)}>
               <option value="">{system.length > 1 ? "自动轮询（" + system.length + " 个可用渠道）" : "自动轮询"}</option>
               {system.map((channel) => <option key={channel.id} value={channel.id}>{channel.name} · {channel.kindLabel}{channel.status === "demo" ? " · 沙箱" : ""}</option>)}
@@ -727,19 +801,25 @@ export function StudioView({ requested, tool: initialTool }: Props) {
             <span className="cost credit">
               {tier === "own"
                 ? "0 积分 · 自有 Key"
-                : w.user.credits < price
-                  ? "积分不足"
-                  : "−" + price + " 积分"}
+                : system.length === 0
+                  ? "渠道不可用"
+                  : w.user.credits < price
+                    ? "积分不足"
+                    : "−" + price + " 积分"}
             </span>
           </button>
           <p className="hint">
             {tier === "own" && own.length === 0
               ? "请先在「设置 → 渠道」添加个人渠道"
-              : !prompt.trim()
-              ? "先写一句画面描述"
-              : tool === "mask" && !maskData
-                ? "先在画布上涂抹要修改的区域"
-                : ""}
+              : tier === "system" && system.length === 0
+                ? own.length > 0
+                  ? "当前系列暂无可用系统渠道，请切换到「我的 Key」"
+                  : "当前系列暂无可用系统渠道，请添加个人渠道或由管理员启用系统渠道"
+                : !prompt.trim()
+                  ? "先写一句画面描述"
+                  : tool === "mask" && !maskData
+                    ? "先在画布上涂抹要修改的区域"
+                    : ""}
           </p>
         </div>
       </aside>
